@@ -1,0 +1,959 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Monitor Ring Light</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  :root {
+    --panel-bg: rgba(12, 12, 14, 0.72);
+    --panel-border: rgba(255, 255, 255, 0.08);
+    --text: rgba(255, 255, 255, 0.92);
+    --text-dim: rgba(255, 255, 255, 0.5);
+  }
+
+  html, body {
+    height: 100%;
+    width: 100%;
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'SF Pro Display', system-ui, sans-serif;
+    background: #000;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  #stage {
+    position: fixed;
+    inset: 0;
+    background: #ffffff;
+    transition: background-color 520ms cubic-bezier(0.4, 0, 0.2, 1);
+    z-index: 0;
+    will-change: background-color, filter, opacity;
+  }
+
+  /* Panel ------------------------------------------------------------ */
+  #panel {
+    position: fixed;
+    top: 24px;
+    right: 24px;
+    width: 340px;
+    max-height: calc(100vh - 48px);
+    background: var(--panel-bg);
+    backdrop-filter: blur(24px) saturate(1.4);
+    -webkit-backdrop-filter: blur(24px) saturate(1.4);
+    border: 1px solid var(--panel-border);
+    border-radius: 20px;
+    color: var(--text);
+    z-index: 10;
+    overflow: hidden;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.35), 0 2px 10px rgba(0,0,0,0.18);
+    transition: opacity 240ms ease, transform 240ms ease;
+    display: flex;
+    flex-direction: column;
+  }
+
+  #panel.hidden {
+    opacity: 0;
+    transform: translateX(24px);
+    pointer-events: none;
+  }
+
+  .panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 18px 12px;
+    cursor: grab;
+    user-select: none;
+  }
+  .panel-header.dragging { cursor: grabbing; }
+
+  .panel-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: currentColor;
+    box-shadow: 0 0 10px currentColor;
+    transition: color 400ms ease;
+  }
+
+  .panel-controls { display: flex; gap: 6px; }
+
+  .icon-btn {
+    width: 28px; height: 28px;
+    display: grid; place-items: center;
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.06);
+    border-radius: 8px;
+    color: var(--text-dim);
+    cursor: pointer;
+    font-size: 13px;
+    line-height: 1;
+    transition: all 150ms ease;
+  }
+  .icon-btn:hover { background: rgba(255,255,255,0.12); color: var(--text); }
+
+  .panel-body {
+    padding: 4px 18px 18px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255,255,255,0.1) transparent;
+  }
+  .panel-body::-webkit-scrollbar { width: 6px; }
+  .panel-body::-webkit-scrollbar-thumb {
+    background: rgba(255,255,255,0.1); border-radius: 3px;
+  }
+
+  .section {
+    padding: 14px 0;
+    border-top: 1px solid rgba(255,255,255,0.05);
+  }
+  .section:first-child { border-top: none; padding-top: 4px; }
+
+  .section-label {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    margin-bottom: 10px;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+
+  .readout {
+    font-family: 'SF Mono', ui-monospace, Menlo, monospace;
+    font-size: 10px;
+    color: var(--text);
+    letter-spacing: 0.02em;
+  }
+
+  /* Sliders ---------------------------------------------------------- */
+  input[type="range"] {
+    -webkit-appearance: none; appearance: none;
+    width: 100%;
+    height: 22px;
+    background: transparent;
+    cursor: pointer;
+    margin-bottom: 6px;
+  }
+  input[type="range"]::-webkit-slider-runnable-track {
+    height: 4px; border-radius: 2px;
+    background: rgba(255,255,255,0.1);
+  }
+  input[type="range"]::-moz-range-track {
+    height: 4px; border-radius: 2px;
+    background: rgba(255,255,255,0.1);
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 16px; height: 16px;
+    background: #fff;
+    border: none;
+    border-radius: 50%;
+    margin-top: -6px;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.4);
+  }
+  input[type="range"]::-moz-range-thumb {
+    width: 16px; height: 16px;
+    background: #fff;
+    border: none;
+    border-radius: 50%;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.4);
+  }
+
+  .kelvin-track::-webkit-slider-runnable-track {
+    background: linear-gradient(to right,
+      #ff8330, #ffad6b, #ffd7a8, #fff1df, #ffffff,
+      #e9f0ff, #cfdcff, #b9ccff);
+  }
+  .kelvin-track::-moz-range-track {
+    background: linear-gradient(to right,
+      #ff8330, #ffad6b, #ffd7a8, #fff1df, #ffffff,
+      #e9f0ff, #cfdcff, #b9ccff);
+  }
+  .brightness-track::-webkit-slider-runnable-track {
+    background: linear-gradient(to right, #000, #fff);
+  }
+  .brightness-track::-moz-range-track {
+    background: linear-gradient(to right, #000, #fff);
+  }
+  .tint-track::-webkit-slider-runnable-track {
+    background: linear-gradient(to right, #ff5b9b, #fff, #52ff88);
+  }
+  .tint-track::-moz-range-track {
+    background: linear-gradient(to right, #ff5b9b, #fff, #52ff88);
+  }
+
+  /* Preset grids ----------------------------------------------------- */
+  .preset-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+  }
+  .preset-grid.mood { grid-template-columns: repeat(3, 1fr); }
+
+  .preset {
+    aspect-ratio: 1;
+    border-radius: 10px;
+    border: 1.5px solid transparent;
+    cursor: pointer;
+    position: relative;
+    overflow: hidden;
+    transition: transform 140ms ease, border-color 140ms ease,
+                box-shadow 140ms ease;
+    background: #888;
+  }
+  .preset:hover { transform: translateY(-2px); }
+  .preset.active {
+    border-color: #fff;
+    box-shadow: 0 0 0 2px rgba(255,255,255,0.2);
+  }
+  .preset-label {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: center;
+    padding: 0 2px 5px;
+    font-size: 9px;
+    font-weight: 600;
+    text-align: center;
+    color: #fff;
+    text-shadow: 0 1px 4px rgba(0,0,0,0.75), 0 0 1px rgba(0,0,0,0.9);
+    line-height: 1.15;
+    letter-spacing: 0.01em;
+  }
+  .preset-label .sub {
+    font-weight: 500;
+    opacity: 0.78;
+    margin-top: 1px;
+  }
+  .mood .preset-label { font-size: 10px; padding-bottom: 6px; }
+
+  /* Scene cards (smart presets) ------------------------------------ */
+  .scene-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+  .scene {
+    height: 62px;
+    border-radius: 10px;
+    border: 1.5px solid transparent;
+    cursor: pointer;
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    padding: 0 4px 8px;
+    transition: transform 140ms ease, border-color 140ms ease,
+                box-shadow 140ms ease;
+  }
+  .scene:hover { transform: translateY(-2px); }
+  .scene.active {
+    border-color: #fff;
+    box-shadow: 0 0 0 2px rgba(255,255,255,0.2);
+  }
+  .scene::before {
+    content: '';
+    position: absolute; inset: 0;
+    background: linear-gradient(to top, rgba(0,0,0,0.42), transparent 58%);
+    pointer-events: none;
+  }
+  .scene-title {
+    position: relative;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #fff;
+    text-shadow: 0 1px 3px rgba(0,0,0,0.8), 0 0 1px rgba(0,0,0,0.9);
+    text-align: center;
+    letter-spacing: 0.01em;
+    line-height: 1.1;
+  }
+  .scene-sub {
+    position: relative;
+    font-family: 'SF Mono', ui-monospace, Menlo, monospace;
+    font-size: 8.5px;
+    color: rgba(255,255,255,0.92);
+    text-shadow: 0 1px 2px rgba(0,0,0,0.75);
+    margin-top: 3px;
+    letter-spacing: 0.02em;
+  }
+
+  /* Custom color ----------------------------------------------------- */
+  .custom-color-row {
+    display: flex; gap: 10px; align-items: center;
+  }
+  .color-swatch {
+    width: 44px; height: 44px;
+    border-radius: 10px;
+    border: 1px solid rgba(255,255,255,0.15);
+    cursor: pointer;
+    position: relative;
+    flex-shrink: 0;
+    overflow: hidden;
+  }
+  .color-swatch input {
+    position: absolute; inset: -4px;
+    width: calc(100% + 8px); height: calc(100% + 8px);
+    border: none; padding: 0;
+    opacity: 0; cursor: pointer;
+  }
+  .hex-input {
+    flex: 1;
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 8px;
+    padding: 10px 12px;
+    color: var(--text);
+    font-family: 'SF Mono', ui-monospace, Menlo, monospace;
+    font-size: 12px;
+    outline: none;
+    text-transform: uppercase;
+  }
+  .hex-input:focus { border-color: rgba(255,255,255,0.3); }
+
+  /* Effect buttons --------------------------------------------------- */
+  .effect-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+  }
+  .effect-btn {
+    padding: 9px 6px;
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(255,255,255,0.06);
+    border-radius: 8px;
+    color: var(--text);
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 150ms ease;
+  }
+  .effect-btn:hover { background: rgba(255,255,255,0.1); }
+  .effect-btn.active {
+    background: rgba(255,255,255,0.22);
+    border-color: rgba(255,255,255,0.3);
+  }
+
+  /* Hint ------------------------------------------------------------- */
+  #hint {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(12,12,14,0.7);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(255,255,255,0.08);
+    color: rgba(255,255,255,0.68);
+    padding: 8px 16px;
+    border-radius: 999px;
+    font-size: 11px;
+    z-index: 10;
+    font-family: 'SF Mono', ui-monospace, monospace;
+    letter-spacing: 0.03em;
+    transition: opacity 320ms ease;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+  #hint.fade { opacity: 0; }
+
+  kbd {
+    font-family: inherit;
+    background: rgba(255,255,255,0.1);
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-size: 10px;
+    margin: 0 1px;
+    color: #fff;
+  }
+
+  /* Reveal zone when panel is hidden */
+  #reveal-zone {
+    position: fixed;
+    top: 0; right: 0;
+    width: 40px; height: 100%;
+    z-index: 5;
+  }
+</style>
+</head>
+<body>
+  <div id="stage"></div>
+  <div id="reveal-zone"></div>
+
+  <aside id="panel" aria-label="Ring light controls">
+    <header class="panel-header" id="dragHandle">
+      <div class="panel-title">
+        <span class="dot" id="statusDot"></span>
+        <span>Ring Light</span>
+      </div>
+      <div class="panel-controls">
+        <button class="icon-btn" id="fsBtn" title="Fullscreen (F)">⤢</button>
+        <button class="icon-btn" id="hideBtn" title="Hide panel (H)">&minus;</button>
+      </div>
+    </header>
+
+    <div class="panel-body">
+      <section class="section">
+        <div class="section-label">
+          <span>Scenes</span>
+          <span class="readout" id="sceneLabel">—</span>
+        </div>
+        <div class="scene-grid" id="scenesGrid"></div>
+      </section>
+
+      <section class="section">
+        <div class="section-label">
+          <span>Temperature</span>
+          <span class="readout" id="kelvinReadout">5600 K</span>
+        </div>
+        <input type="range" id="kelvin" class="kelvin-track"
+               min="1500" max="12000" step="50" value="5600">
+        <div class="preset-grid" id="kelvinPresets"></div>
+      </section>
+
+      <section class="section">
+        <div class="section-label">
+          <span>Brightness</span>
+          <span class="readout" id="brightReadout">100%</span>
+        </div>
+        <input type="range" id="brightness" class="brightness-track"
+               min="0" max="100" step="1" value="100">
+
+        <div class="section-label" style="margin-top: 14px;">
+          <span>Tint · Magenta ↔ Green</span>
+          <span class="readout" id="tintReadout">0</span>
+        </div>
+        <input type="range" id="tint" class="tint-track"
+               min="-50" max="50" step="1" value="0">
+      </section>
+
+      <section class="section">
+        <div class="section-label">
+          <span>Mood</span>
+          <span class="readout" id="moodLabel">—</span>
+        </div>
+        <div class="preset-grid mood" id="moodPresets"></div>
+      </section>
+
+      <section class="section">
+        <div class="section-label">
+          <span>Custom</span>
+          <span class="readout" id="hexReadout">#FFFFFF</span>
+        </div>
+        <div class="custom-color-row">
+          <label class="color-swatch" id="swatch">
+            <input type="color" id="customColor" value="#ffffff">
+          </label>
+          <input type="text" class="hex-input" id="hexInput"
+                 value="#FFFFFF" maxlength="7" spellcheck="false">
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-label">
+          <span>Effect</span>
+          <span class="readout" id="effectLabel">Steady</span>
+        </div>
+        <div class="effect-row">
+          <button class="effect-btn active" data-effect="steady">Steady</button>
+          <button class="effect-btn" data-effect="breathe">Breathe</button>
+          <button class="effect-btn" data-effect="pulse">Pulse</button>
+          <button class="effect-btn" data-effect="flicker">Flicker</button>
+        </div>
+      </section>
+    </div>
+  </aside>
+
+  <div id="hint">
+    <kbd>H</kbd> hide · <kbd>F</kbd> fullscreen · <kbd>↑↓</kbd> brightness · <kbd>←→</kbd> temp · <kbd>1-8</kbd> presets · <kbd>0</kbd> reset
+  </div>
+
+<script>
+/* ---------- Color science ---------------------------------------- */
+
+// Tanner Helland's Kelvin → RGB approximation.
+function kelvinToRgb(kelvin) {
+  const temp = kelvin / 100;
+  let r, g, b;
+  if (temp <= 66) {
+    r = 255;
+    g = 99.4708025861 * Math.log(temp) - 161.1195681661;
+    b = temp <= 19 ? 0 : 138.5177312231 * Math.log(temp - 10) - 305.0447927307;
+  } else {
+    r = 329.698727446  * Math.pow(temp - 60, -0.1332047592);
+    g = 288.1221695283 * Math.pow(temp - 60, -0.0755148492);
+    b = 255;
+  }
+  return [clamp(r), clamp(g), clamp(b)];
+}
+function clamp(v) { return Math.max(0, Math.min(255, Math.round(v))); }
+
+function applyTint([r, g, b], tint) {
+  const a = tint / 100;
+  if (a > 0) {
+    g = g + (255 - g) * a;
+  } else {
+    const k = -a;
+    r = r + (255 - r) * k * 0.55;
+    b = b + (255 - b) * k * 0.55;
+  }
+  return [clamp(r), clamp(g), clamp(b)];
+}
+
+function applyBrightness([r, g, b], brightness) {
+  const k = brightness / 100;
+  return [clamp(r * k), clamp(g * k), clamp(b * k)];
+}
+
+function rgbToHex([r, g, b]) {
+  return '#' + [r, g, b]
+    .map(v => v.toString(16).padStart(2, '0'))
+    .join('').toUpperCase();
+}
+function hexToRgb(hex) {
+  hex = hex.replace('#', '');
+  if (hex.length === 3) hex = hex.split('').map(c => c + c).join('');
+  const n = parseInt(hex, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+/* ---------- State ------------------------------------------------ */
+const state = {
+  mode: 'kelvin',          // 'kelvin' | 'custom' | 'mood'
+  kelvin: 5600,
+  brightness: 100,
+  tint: 0,
+  customRgb: [255, 255, 255],
+  moodName: null,
+  effect: 'steady',
+  sceneName: null,
+};
+
+/* ---------- Presets ---------------------------------------------- */
+const kelvinPresets = [
+  { k: 1900, label: 'Candle' },
+  { k: 2700, label: 'Tungsten' },
+  { k: 3200, label: 'Halogen' },
+  { k: 4000, label: 'Warm' },
+  { k: 5000, label: 'Neutral' },
+  { k: 5600, label: 'Daylight' },
+  { k: 6500, label: 'Cool' },
+  { k: 7500, label: 'Shade' },
+];
+
+const moodPresets = [
+  { name: 'Golden Hour', rgb: [255, 176, 92] },
+  { name: 'Sunset',      rgb: [255, 94, 77]  },
+  { name: 'Peach',       rgb: [255, 150, 130]},
+  { name: 'Magenta',     rgb: [255, 64, 164] },
+  { name: 'Cyberpunk',   rgb: [170, 70, 255] },
+  { name: 'Neon Blue',   rgb: [58, 140, 255] },
+  { name: 'Teal',        rgb: [40, 220, 200] },
+  { name: 'Forest',      rgb: [80, 200, 100] },
+  { name: 'Chroma Green',rgb: [0, 255, 0]    },
+  { name: 'Deep Red',    rgb: [220, 40, 40]  },
+  { name: 'Amber',       rgb: [255, 140, 40] },
+  { name: 'Midnight',    rgb: [30, 40, 90]   },
+];
+
+// "Smart" scenes — bundle temp + brightness + tint + effect for common recording
+// use cases. Tints lean slightly magenta where cameras tend to over-green skin.
+const scenes = [
+  { name: 'Video Meeting', kelvin: 4500, bright: 85,  tint: -3, effect: 'steady' },
+  { name: 'YouTube',       kelvin: 5200, bright: 100, tint:  0, effect: 'steady' },
+  { name: 'Podcast',       kelvin: 3200, bright: 65,  tint:  0, effect: 'steady' },
+  { name: 'Beauty',        kelvin: 5000, bright: 100, tint:  0, effect: 'steady' },
+  { name: 'Golden Selfie', kelvin: 3000, bright: 95,  tint: -4, effect: 'steady' },
+  { name: 'Night Read',    kelvin: 2400, bright: 35,  tint:  0, effect: 'steady' },
+];
+
+/* ---------- DOM -------------------------------------------------- */
+const stage         = document.getElementById('stage');
+const statusDot     = document.getElementById('statusDot');
+const kelvinReadout = document.getElementById('kelvinReadout');
+const brightReadout = document.getElementById('brightReadout');
+const tintReadout   = document.getElementById('tintReadout');
+const hexReadout    = document.getElementById('hexReadout');
+const moodLabel     = document.getElementById('moodLabel');
+const sceneLabel    = document.getElementById('sceneLabel');
+const effectLabel   = document.getElementById('effectLabel');
+const swatch        = document.getElementById('swatch');
+const hexInput      = document.getElementById('hexInput');
+const customColor   = document.getElementById('customColor');
+const kelvinSlider  = document.getElementById('kelvin');
+const brightSlider  = document.getElementById('brightness');
+const tintSlider    = document.getElementById('tint');
+
+/* ---------- Render ----------------------------------------------- */
+function baseRgb() {
+  return (state.mode === 'kelvin')
+    ? kelvinToRgb(state.kelvin)
+    : [...state.customRgb];
+}
+
+function computeRgb() {
+  let rgb = baseRgb();
+  rgb = applyTint(rgb, state.tint);
+  rgb = applyBrightness(rgb, state.brightness);
+  return rgb;
+}
+
+function render() {
+  // If the current state no longer matches the active scene, clear sceneName.
+  if (state.sceneName) {
+    const s = scenes.find(x => x.name === state.sceneName);
+    if (!s || state.mode !== 'kelvin' ||
+        s.kelvin !== state.kelvin || s.bright !== state.brightness ||
+        s.tint   !== state.tint   || s.effect !== state.effect) {
+      state.sceneName = null;
+    }
+  }
+
+  const rgb = computeRgb();
+  const hex = rgbToHex(rgb);
+  const baseHex = rgbToHex(baseRgb());
+
+  stage.style.backgroundColor = `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;
+  statusDot.style.color = hex;
+  swatch.style.background = baseHex;
+
+  hexReadout.textContent = hex;
+  if (document.activeElement !== hexInput) hexInput.value = hex;
+  customColor.value = baseHex;
+
+  kelvinReadout.textContent = `${state.kelvin} K`;
+  brightReadout.textContent = `${state.brightness}%`;
+  tintReadout.textContent   = state.tint > 0 ? `+${state.tint}` : `${state.tint}`;
+  moodLabel.textContent     = state.moodName  ?? '—';
+  sceneLabel.textContent    = state.sceneName ?? '—';
+  effectLabel.textContent   = state.effect[0].toUpperCase() + state.effect.slice(1);
+
+  updateActivePresets();
+}
+
+function updateActivePresets() {
+  document.querySelectorAll('#kelvinPresets .preset').forEach(el => {
+    el.classList.toggle('active',
+      state.mode === 'kelvin' && parseInt(el.dataset.k) === state.kelvin);
+  });
+  document.querySelectorAll('#moodPresets .preset').forEach(el => {
+    el.classList.toggle('active',
+      state.mode === 'mood' && el.dataset.name === state.moodName);
+  });
+  document.querySelectorAll('#scenesGrid .scene').forEach(el => {
+    el.classList.toggle('active', el.dataset.name === state.sceneName);
+  });
+}
+
+/* ---------- Build preset UI (safe DOM construction, no innerHTML) */
+function buildPresetButton({ title, bgRgb, topText, subText, onClick }) {
+  const btn = document.createElement('button');
+  btn.className = 'preset';
+  btn.type = 'button';
+  btn.style.background = `rgb(${bgRgb[0]}, ${bgRgb[1]}, ${bgRgb[2]})`;
+  btn.title = title;
+
+  const label = document.createElement('span');
+  label.className = 'preset-label';
+  label.appendChild(document.createTextNode(topText));
+  if (subText) {
+    label.appendChild(document.createElement('br'));
+    const sub = document.createElement('span');
+    sub.className = 'sub';
+    sub.textContent = subText;
+    label.appendChild(sub);
+  }
+  btn.appendChild(label);
+  btn.addEventListener('click', onClick);
+  return btn;
+}
+
+const kelvinGrid = document.getElementById('kelvinPresets');
+kelvinPresets.forEach((p, i) => {
+  const rgb = kelvinToRgb(p.k);
+  const btn = buildPresetButton({
+    title: `${p.label} — ${p.k}K  (${i + 1})`,
+    bgRgb: rgb,
+    topText: p.label,
+    subText: `${p.k}K`,
+    onClick: () => selectKelvin(p.k),
+  });
+  btn.dataset.k = p.k;
+  kelvinGrid.appendChild(btn);
+});
+
+const moodGrid = document.getElementById('moodPresets');
+moodPresets.forEach(p => {
+  const btn = buildPresetButton({
+    title: p.name,
+    bgRgb: p.rgb,
+    topText: p.name,
+    onClick: () => selectMood(p),
+  });
+  btn.dataset.name = p.name;
+  moodGrid.appendChild(btn);
+});
+
+function selectKelvin(k) {
+  state.mode = 'kelvin';
+  state.kelvin = k;
+  state.moodName = null;
+  kelvinSlider.value = k;
+  render();
+}
+function selectMood(p) {
+  state.mode = 'mood';
+  state.customRgb = [...p.rgb];
+  state.moodName = p.name;
+  render();
+}
+
+const scenesGrid = document.getElementById('scenesGrid');
+scenes.forEach(s => {
+  const previewRgb = applyTint(kelvinToRgb(s.kelvin), s.tint);
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'scene';
+  btn.dataset.name = s.name;
+  btn.style.background = `rgb(${previewRgb[0]}, ${previewRgb[1]}, ${previewRgb[2]})`;
+  btn.title = `${s.name} · ${s.kelvin}K · ${s.bright}%`;
+
+  const title = document.createElement('span');
+  title.className = 'scene-title';
+  title.textContent = s.name;
+  btn.appendChild(title);
+
+  const sub = document.createElement('span');
+  sub.className = 'scene-sub';
+  sub.textContent = `${s.kelvin}K · ${s.bright}%`;
+  btn.appendChild(sub);
+
+  btn.addEventListener('click', () => applyScene(s));
+  scenesGrid.appendChild(btn);
+});
+
+function applyScene(s) {
+  state.mode       = 'kelvin';
+  state.kelvin     = s.kelvin;
+  state.brightness = s.bright;
+  state.tint       = s.tint;
+  state.effect     = s.effect;
+  state.moodName   = null;
+  state.sceneName  = s.name;
+
+  kelvinSlider.value = s.kelvin;
+  brightSlider.value = s.bright;
+  tintSlider.value   = s.tint;
+  document.querySelectorAll('.effect-btn').forEach(x => {
+    x.classList.toggle('active', x.dataset.effect === s.effect);
+  });
+  render();
+}
+
+/* ---------- Slider & input events -------------------------------- */
+kelvinSlider.addEventListener('input', (e) => {
+  state.mode = 'kelvin';
+  state.moodName = null;
+  state.kelvin = parseInt(e.target.value);
+  render();
+});
+brightSlider.addEventListener('input', (e) => {
+  state.brightness = parseInt(e.target.value);
+  render();
+});
+tintSlider.addEventListener('input', (e) => {
+  state.tint = parseInt(e.target.value);
+  render();
+});
+
+customColor.addEventListener('input', (e) => {
+  state.mode = 'custom';
+  state.customRgb = hexToRgb(e.target.value);
+  state.moodName = null;
+  render();
+});
+hexInput.addEventListener('change', (e) => {
+  let v = e.target.value.trim();
+  if (!v.startsWith('#')) v = '#' + v;
+  if (/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(v)) {
+    state.mode = 'custom';
+    state.customRgb = hexToRgb(v);
+    state.moodName = null;
+  }
+  render();
+});
+
+document.querySelectorAll('.effect-btn').forEach(b => {
+  b.addEventListener('click', () => {
+    document.querySelectorAll('.effect-btn').forEach(x => x.classList.remove('active'));
+    b.classList.add('active');
+    state.effect = b.dataset.effect;
+    render();
+  });
+});
+
+/* ---------- Effects loop ----------------------------------------- */
+function effectLoop(ts) {
+  const t = ts / 1000;
+  let filter = 'none';
+  switch (state.effect) {
+    case 'breathe': {
+      const m = 0.55 + 0.45 * (Math.sin(t * 1.2) * 0.5 + 0.5);
+      filter = `brightness(${m.toFixed(3)})`;
+      break;
+    }
+    case 'pulse': {
+      const s = Math.sin(t * 2.4) * 0.5 + 0.5;
+      const m = 0.45 + 0.55 * (s * s * s);
+      filter = `brightness(${m.toFixed(3)})`;
+      break;
+    }
+    case 'flicker': {
+      // Gentle candle-like flicker; no seizure-inducing strobe.
+      const n =
+        0.85 +
+        0.06 * Math.sin(t * 11.3) +
+        0.05 * Math.sin(t * 17.7 + 1.3) +
+        0.04 * Math.sin(t * 4.1 + 2.2);
+      filter = `brightness(${n.toFixed(3)})`;
+      break;
+    }
+    default:
+      filter = 'none';
+  }
+  stage.style.filter = filter;
+  requestAnimationFrame(effectLoop);
+}
+requestAnimationFrame(effectLoop);
+
+/* ---------- Panel hide / show ------------------------------------ */
+const panel = document.getElementById('panel');
+const hint  = document.getElementById('hint');
+let panelHidden = false;
+
+function togglePanel(force) {
+  panelHidden = force !== undefined ? force : !panelHidden;
+  panel.classList.toggle('hidden', panelHidden);
+}
+document.getElementById('hideBtn').addEventListener('click', () => togglePanel(true));
+document.getElementById('reveal-zone').addEventListener('mouseenter', () => {
+  if (panelHidden) togglePanel(false);
+});
+
+/* Auto-fade the hint line after inactivity */
+let hintTimer;
+function bumpHint() {
+  hint.classList.remove('fade');
+  clearTimeout(hintTimer);
+  hintTimer = setTimeout(() => hint.classList.add('fade'), 3500);
+}
+bumpHint();
+setTimeout(() => hint.classList.add('fade'), 6000);
+document.addEventListener('mousemove', bumpHint, { passive: true });
+
+/* ---------- Fullscreen ------------------------------------------- */
+document.getElementById('fsBtn').addEventListener('click', toggleFullscreen);
+function toggleFullscreen() {
+  if (!document.fullscreenElement) {
+    document.documentElement.requestFullscreen?.();
+  } else {
+    document.exitFullscreen?.();
+  }
+}
+
+/* ---------- Keyboard --------------------------------------------- */
+document.addEventListener('keydown', (e) => {
+  const t = e.target;
+  if (t && t.tagName === 'INPUT' && t.type === 'text') return;
+  const key = e.key.toLowerCase();
+
+  if (key === 'h') { togglePanel(); e.preventDefault(); return; }
+  if (key === 'f') { toggleFullscreen(); e.preventDefault(); return; }
+
+  if (key === 'arrowup' || key === 'arrowdown') {
+    const d = key === 'arrowup' ? 5 : -5;
+    state.brightness = Math.max(0, Math.min(100, state.brightness + d));
+    brightSlider.value = state.brightness;
+    render(); e.preventDefault(); return;
+  }
+  if (key === 'arrowleft' || key === 'arrowright') {
+    if (state.mode !== 'kelvin') { state.mode = 'kelvin'; state.moodName = null; }
+    const d = key === 'arrowright' ? 100 : -100;
+    state.kelvin = Math.max(1500, Math.min(12000, state.kelvin + d));
+    kelvinSlider.value = state.kelvin;
+    render(); e.preventDefault(); return;
+  }
+  if (/^[1-8]$/.test(key)) {
+    const p = kelvinPresets[parseInt(key) - 1];
+    if (p) selectKelvin(p.k);
+    return;
+  }
+  if (key === '0') {
+    state.brightness = 100;
+    state.tint = 0;
+    brightSlider.value = 100;
+    tintSlider.value = 0;
+    render();
+  }
+});
+
+/* ---------- Draggable panel -------------------------------------- */
+const dragHandle = document.getElementById('dragHandle');
+let drag = null;
+dragHandle.addEventListener('mousedown', (e) => {
+  if (e.target.closest('.icon-btn')) return;
+  const rect = panel.getBoundingClientRect();
+  drag = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  dragHandle.classList.add('dragging');
+  e.preventDefault();
+});
+document.addEventListener('mousemove', (e) => {
+  if (!drag) return;
+  const x = e.clientX - drag.x;
+  const y = e.clientY - drag.y;
+  panel.style.left = `${Math.max(8, Math.min(window.innerWidth  - panel.offsetWidth  - 8, x))}px`;
+  panel.style.top  = `${Math.max(8, Math.min(window.innerHeight - panel.offsetHeight - 8, y))}px`;
+  panel.style.right = 'auto';
+});
+document.addEventListener('mouseup', () => {
+  if (drag) dragHandle.classList.remove('dragging');
+  drag = null;
+});
+
+/* ---------- Wake lock (keep monitor awake while lighting) -------- */
+let wakeLock = null;
+async function requestWakeLock() {
+  try {
+    if ('wakeLock' in navigator) {
+      wakeLock = await navigator.wakeLock.request('screen');
+    }
+  } catch (_) { /* user hasn't interacted yet or unsupported */ }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') requestWakeLock();
+});
+document.addEventListener('click',  requestWakeLock, { once: true });
+document.addEventListener('keydown', requestWakeLock, { once: true });
+requestWakeLock();
+
+/* ---------- Init ------------------------------------------------- */
+render();
+</script>
+</body>
+</html>
